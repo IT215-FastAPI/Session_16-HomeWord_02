@@ -1,0 +1,83 @@
+PHÂN TÍCH LỖI CẤU HÌNH QUAN HỆ - HỆ THỐNG QUẢN LÝ DỰ ÁN
+
+
+LỖI 1: QUAN HỆ 1-1 (Employee - Device)
+
+Tên lỗi / Loại quan hệ bị ảnh hưởng: Thiếu uselist=False trong quan hệ 1-1
+
+Vị trí dòng code gây lỗi:
+device = relationship("Device", back_populates="employee")
+(trong class Employee)
+
+Nguyên nhân gây lỗi:
+Mặc định, relationship() trong SQLAlchemy luôn trả về một danh sách (collection), trừ khi được chỉ định rõ uselist=False. Vì khóa ngoại employee_id được đặt ở bảng Device, nếu phía Employee không khai báo uselist=False, ORM sẽ tự động hiểu đây là quan hệ 1-N (một Employee có thể liên kết với nhiều Device). Đây chính là nguyên nhân khiến một nhân viên có thể được cấp phát nhiều thiết bị khác nhau, dù ở tầng CSDL khóa ngoại không có ràng buộc unique.
+
+Cách khắc phục:
+Sửa từ:
+device = relationship("Device", back_populates="employee")
+thành:
+device = relationship("Device", back_populates="employee", uselist=False)
+
+Ngoài ra, để đảm bảo tính toàn vẹn 1-1 thực sự ở tầng CSDL, cần thêm ràng buộc unique cho khóa ngoại ở bảng Device:
+employee_id = Column(Integer, ForeignKey("employees.id"), unique=True)
+
+
+LỖI 2: QUAN HỆ 1-N (Department - Employee)
+
+Tên lỗi / Loại quan hệ bị ảnh hưởng: Lỗi đồng bộ ngược (back_populates) trỏ sai đối tượng
+
+Vị trí dòng code gây lỗi:
+employees = relationship("Employee", back_populates="department_id")
+(trong class Department)
+
+Nguyên nhân gây lỗi:
+Tham số back_populates phải trỏ đến tên thuộc tính relationship ở phía đối diện, chứ không phải tên cột khóa ngoại. Ở đây "department_id" trong class Employee là một Column (cột dữ liệu thường), không phải một relationship. SQLAlchemy chỉ có thể đồng bộ hai chiều giữa hai thuộc tính relationship với nhau. Vì back_populates trỏ nhầm sang tên cột, cơ chế đồng bộ hai chiều bị gãy, dẫn đến không thể truy cập danh sách nhân viên từ đối tượng Department và ngược lại một cách chính xác (thực tế sẽ gây lỗi khi SQLAlchemy khởi tạo mapper vì "department_id" không phải relationship hợp lệ để back_populates tham chiếu).
+
+Cách khắc phục:
+Sửa từ:
+employees = relationship("Employee", back_populates="department_id")
+thành:
+employees = relationship("Employee", back_populates="department")
+
+để trỏ đúng đến thuộc tính relationship department đã khai báo trong class Employee.
+
+
+LỖI 3: QUAN HỆ N-N (Employee - Project)
+
+Tên lỗi / Loại quan hệ bị ảnh hưởng: Thiếu khai báo bảng trung gian (secondary) trong quan hệ N-N
+
+Vị trí dòng code gây lỗi:
+projects = relationship("Project", back_populates="employees")
+(trong class Employee)
+
+employees = relationship("Employee", back_populates="projects")
+(trong class Project)
+
+Nguyên nhân gây lỗi:
+Với quan hệ N-N, hai bảng chính (employees, projects) không có khóa ngoại trực tiếp với nhau mà phải đi qua bảng trung gian employee_project. SQLAlchemy cần được chỉ định rõ tham số secondary trỏ đến bảng trung gian này thì mới biết cách join hai bảng. Vì thiếu secondary, SQLAlchemy không tìm được đường liên kết hợp lệ giữa Employee và Project, gây lỗi khi hệ thống thực hiện phân công nhân viên vào dự án.
+
+Cách khắc phục:
+Sửa từ:
+projects = relationship("Project", back_populates="employees")
+thành:
+projects = relationship("Project", secondary=employee_project, back_populates="employees")
+
+và sửa từ:
+employees = relationship("Employee", back_populates="projects")
+thành:
+employees = relationship("Employee", secondary=employee_project, back_populates="projects")
+
+
+TỔNG KẾT
+
+1. Quan hệ 1-1 (Employee - Device)
+   Lỗi: thiếu uselist=False
+   Cách sửa: thêm uselist=False vào relationship phía Employee
+
+2. Quan hệ 1-N (Department - Employee)
+   Lỗi: back_populates trỏ sai (department_id thay vì department)
+   Cách sửa: sửa back_populates thành "department"
+
+3. Quan hệ N-N (Employee - Project)
+   Lỗi: thiếu tham số secondary
+   Cách sửa: thêm secondary=employee_project vào cả hai relationship
